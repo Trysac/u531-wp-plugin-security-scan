@@ -4,62 +4,44 @@ declare(strict_types=1);
 
 namespace Trysac\WpPluginSecurityScan\Tests;
 
-use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use Trysac\WpPluginSecurityScan\BlankInputException;
-use Trysac\WpPluginSecurityScan\Text;
+use Trysac\WpPluginSecurityScan\Finding;
+use Trysac\WpPluginSecurityScan\Report;
+use Trysac\WpPluginSecurityScan\Rule;
+use Trysac\WpPluginSecurityScan\Scanner;
 
 /**
- * Tests of the public API.
+ * Tests of the text rendering of a report.
  *
  * @internal
  */
 final class TextTest extends TestCase
 {
-    /**
-     * @return iterable<string, array{string, string}>
-     */
-    public static function examples(): iterable
+    public function testEmptyReportOnlyHasTheSummary(): void
     {
-        yield 'surrounding spaces' => ['  Hello World ', 'hello world'];
+        $report = new Report([], [], 3);
 
-        yield 'upper case' => ['ABC', 'abc'];
-
-        yield 'tabs and newlines' => ["\tx\n", 'x'];
+        self::assertSame("0 finding(s), 0 ignored, 3 file(s) scanned.\n", $report->toText());
     }
 
-    /**
-     * @return iterable<string, array{string}>
-     */
-    public static function blanks(): iterable
+    public function testFindingsAndIgnoredAreListed(): void
     {
-        yield 'empty' => [''];
+        $report = new Report(
+            [new Finding(Rule::MISSING_NONCE, 'a.php', 7, 'm')],
+            [new Finding(Rule::UNESCAPED_OUTPUT, 'a.php', 2, 'n')->withReason('reviewed')],
+            1,
+        );
 
-        yield 'spaces' => ['   '];
-
-        yield 'tab and newline' => ["\t\n"];
+        self::assertSame(
+            "a.php:7: [missing-nonce] m\nignored a.php:2: [unescaped-output] reviewed\n1 finding(s), 1 ignored, 1 file(s) scanned.\n",
+            $report->toText(),
+        );
     }
 
-    #[DataProvider('examples')]
-    public function testTrimsAndLowercases(string $input, string $want): void
+    public function testScanOutputNamesFileLineAndRule(): void
     {
-        self::assertSame($want, Text::normalize($input));
-    }
+        $text = Scanner::scanSource('<?php echo $_GET["q"];', 'a.php')->toText();
 
-    #[DataProvider('blanks')]
-    public function testRejectsBlankInput(string $input): void
-    {
-        $this->expectException(BlankInputException::class);
-        $this->expectExceptionMessage('input is blank');
-        Text::normalize($input);
-    }
-
-    public function testTheExceptionKeepsItsMessageAndCause(): void
-    {
-        $cause = new \RuntimeException('cause');
-        $error = new BlankInputException('custom', $cause);
-        self::assertSame('custom', $error->getMessage());
-        self::assertSame($cause, $error->getPrevious());
-        self::assertSame(0, $error->getCode());
+        self::assertStringStartsWith('a.php:1: [unescaped-output] ', $text);
     }
 }

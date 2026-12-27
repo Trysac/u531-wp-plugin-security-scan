@@ -1,27 +1,26 @@
-# Security notes
+# Security and threat model
 
-## Threat model
+The scanner reads untrusted plugin files as text. It never includes, evaluates or runs them, and it loads no WordPress code.
 
-`trysac/u531-wp-plugin-security-scan` is a pure library without I/O. The main risks are:
+## Defended
 
-- **Supply chain**: a compromised Composer package, plugin or CI action. Mitigation: standard
-  library only, every package pinned by the committed `composer.lock`, Composer plugins disabled
-  (`allow-plugins: false`), `composer audit` (Packagist security advisories) and OSV-Scanner over
-  `composer.lock` in the gates, Dependabot weekly updates, actions pinned by commit SHA, minimal
-  workflow permissions.
-- **Leaked secrets**: tokens committed by mistake. Mitigation: `gitleaks` runs in the local gates
-  and in CI; `.env` and `auth.json` files are never committed.
-- **Insecure code**: code evaluation, command injection, object injection through
-  `unserialize()`, disabled TLS verification. Mitigation: PHPStan at level max with the strict
-  rules, `declare(strict_types=1)` everywhere, and the factory's Semgrep rules
-  (`.semgrep/factory-rules.yml`, `nosemgrep` ignored); fix the code instead of silencing it.
-- **Untrusted input**: callers may pass hostile strings. Mitigation: validate input and throw
-  explicit, documented exceptions; never `unserialize()` untrusted data; never build a shell
-  command line from data.
+- Plugin code is parsed, not executed: no `include`, `eval` or callback of the scanned code runs.
+- Source files larger than 1 MiB are refused before parsing with `ScanException` (`source_too_large`).
+- A scan of a directory stops with `ScanException` (`too_many_files`) when more than 5000 PHP files are found.
+- Bracket nesting over 500 levels is reported as `parse-error` before parsing, to bound recursion.
+- Directories deeper than 40 levels are not descended into, and symbolic links are not followed.
+- `vendor`, `node_modules` and `.git` directories are skipped in directory scans.
+- Error messages are cut to 200 characters.
+- Output is sorted by file, line and rule, so the same input gives the same JSON bytes.
 
-## Publishing
+## Not defended
 
-Releases are git tags; publishing on Packagist needs an account linked to this repository, whose
-credentials are never stored in the repository.
+- Very long operator chains inside the size limit can still use much memory; run scans of hostile code with a memory limit.
+- Taint is followed only inside one function. Flows across functions or files, through helper methods, or through dynamic hook names are not detected.
+- JavaScript, themes and server configuration are not analysed.
+- A clean report does not show that a plugin is safe: it is a first filter only.
+- Suppression comments are matched textually, so a string that contains a `scan-ignore` comment also hides a finding. Review the `ignored` list.
 
-To report a vulnerability, see [SECURITY.md](../SECURITY.md).
+## Suppression comments
+
+A `scan-ignore: rule reason` comment hides one finding on its own line and lists it under `ignored` with its reason. A comment without a reason hides nothing.

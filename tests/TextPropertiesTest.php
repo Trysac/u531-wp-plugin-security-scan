@@ -6,48 +6,106 @@ namespace Trysac\WpPluginSecurityScan\Tests;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use Random\Engine\Mt19937;
-use Random\Randomizer;
-use Trysac\WpPluginSecurityScan\Text;
+use Trysac\WpPluginSecurityScan\Scanner;
 
 /**
- * Property tests: invariants of Text::normalize() over generated inputs (a fixed seed keeps them reproducible).
+ * Property tests: a simple oracle for escaped echoes, and determinism on generated programs.
  *
  * @internal
  */
 final class TextPropertiesTest extends TestCase
 {
-    private const int SEED = 20_260_101;
-    private const int CASES = 200;
-    private const string ALPHABET = " \t\n\rabcXYZ019-_.~é";
-
     /**
-     * Non-blank strings of 1 to 40 characters drawn from a mixed alphabet.
-     *
-     * @return iterable<string, array{string}>
+     * @return array<string, array{string, bool}>
      */
-    public static function inputs(): iterable
+    public static function echoes(): array
     {
-        $random = new Randomizer(new Mt19937(self::SEED));
-        for ($case = 0; $case < self::CASES; ++$case) {
-            $input = $random->getBytesFromString(self::ALPHABET, $random->getInt(1, 40));
-            if ('' !== trim($input)) {
-                yield "case {$case}" => [$input];
+        $sources = ['$_GET', '$_POST', '$_REQUEST', '$_COOKIE', '$_SERVER'];
+        $inner = [
+            '%s' => false,
+            'esc_html(%s)' => true,
+            'esc_attr(%s)' => true,
+            'absint(%s)' => true,
+            '(int) %s' => true,
+            'esc_url(%s)' => true,
+        ];
+        $outer = [
+            '%s' => false,
+            '"x" . %s' => false,
+            '%s . "x"' => false,
+            'strtoupper(%s)' => false,
+            'esc_html(%s)' => true,
+        ];
+
+        $cases = [];
+        foreach ($sources as $source) {
+            foreach ($inner as $innerFormat => $innerSafe) {
+                foreach ($outer as $outerFormat => $outerSafe) {
+                    $expression = sprintf($outerFormat, sprintf($innerFormat, $source . '["k"]'));
+                    $cases[$expression] = ['<?php echo ' . $expression . ';', !$innerSafe && !$outerSafe];
+                }
             }
         }
+
+        return $cases;
     }
 
-    #[DataProvider('inputs')]
-    public function testNormalizingTwiceChangesNothing(string $input): void
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function programs(): array
     {
-        $once = Text::normalize($input);
-        self::assertSame($once, Text::normalize($once));
+        $fragments = [
+            'echo $_GET["a"];',
+            'function f() { $v = $_POST["x"]; echo $v; }',
+            'add_action("admin_post_s", "s");',
+            'function s() { update_option("o", $_POST["o"]); }',
+            'function g($i) { global $wpdb; $wpdb->query("DELETE FROM t WHERE id = $i"); }',
+            'echo esc_html($_GET["q"]);',
+            'function (',
+            'echo $_COOKIE["c"]; // scan-ignore: unescaped-output because',
+        ];
+
+        mt_srand(7);
+        $programs = [];
+        for ($i = 0; $i < 30; ++$i) {
+            $parts = [];
+            $count = mt_rand(1, 6);
+            for ($j = 0; $j < $count; ++$j) {
+                $parts[] = $fragments[mt_rand(0, count($fragments) - 1)];
+            }
+            $programs['program ' . $i] = ["<?php\n" . implode("\n", $parts)];
+        }
+
+        return $programs;
     }
 
-    #[DataProvider('inputs')]
-    public function testOutputHasNoSurroundingWhitespace(string $input): void
+    #[DataProvider('echoes')]
+    public function testAnEchoIsReportedExactlyWhenNothingEscapesIt(string $code, bool $flagged): void
     {
-        $output = Text::normalize($input);
-        self::assertSame(trim($output), $output);
+        $report = Scanner::scanSource($code, 'p.php');
+
+        self::assertCount($flagged ? 1 : 0, $report->findings);
+    }
+
+    #[DataProvider('programs')]
+    public function testScansAreDeterministicAndOrdered(string $code): void
+    {
+        $first = Scanner::scanSource($code, 'p.php');
+        $second = Scanner::scanSource($code, 'p.php');
+
+        self::assertSame($first->toJson(), $second->toJson());
+
+        $previous = null;
+        foreach ($first->findings as $finding) {
+            self::assertGreaterThanOrEqual(1, $finding->line);
+            if (null !== $previous) {
+                self::assertLessThanOrEqual(
+                    0,
+                    [$previous->file, $previous->line, $previous->rule] <=> [$finding->file, $finding->line, $finding->rule],
+                );
+            }
+            $previous = $finding;
+        }
     }
 }

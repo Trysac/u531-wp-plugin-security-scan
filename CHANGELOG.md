@@ -9,4 +9,5 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Add `Scanner`, `Finding`, `Rule` and `Report`: static detection of missing nonce checks, unescaped output and unprepared SQL in WordPress plugin PHP code, with text and JSON reports.
 - Initial project structure from the factory utility template.

@@ -1,0 +1,58 @@
+=== vulnerable unescaped-output get-direct
+<?php echo $_GET["q"];
+=== vulnerable unescaped-output post-variable
+<?php function show() { $v = $_POST["a"]; echo $v; }
+=== vulnerable unescaped-output request-print
+<?php print $_REQUEST["x"];
+=== vulnerable unescaped-output cookie-concat
+<?php echo "<p>" . $_COOKIE["c"] . "</p>";
+=== vulnerable unescaped-output server-interpolated
+<?php function link_back() { $s = $_SERVER["HTTP_REFERER"]; echo "<a href='$s'>back</a>"; }
+=== vulnerable unescaped-output across-functions
+<?php function read_q() { return $_GET["q"]; } function show() { echo read_q(); }
+=== vulnerable unprepared-sql interpolated-id
+<?php function drop($id) { global $wpdb; $wpdb->query("DELETE FROM t WHERE id = $id"); }
+=== vulnerable unprepared-sql concat-request
+<?php function find() { global $wpdb; return $wpdb->get_results("SELECT * FROM t WHERE n = '" . $_GET["n"] . "'"); }
+=== vulnerable unprepared-sql built-then-run
+<?php function one($a) { global $wpdb; $sql = "SELECT * FROM t WHERE a = $a"; return $wpdb->get_var($sql); }
+=== vulnerable unprepared-sql concat-row
+<?php function row($id) { global $wpdb; return $wpdb->get_row("SELECT * FROM t WHERE id = " . $id); }
+=== vulnerable unprepared-sql helper-method
+<?php function col() { global $wpdb; return $wpdb->get_col($this->build($_GET["x"])); }
+=== vulnerable missing-nonce admin-post-function
+<?php add_action("admin_post_save", "save"); function save() { update_option("x", $_POST["x"]); }
+=== vulnerable missing-nonce ajax-function
+<?php add_action("wp_ajax_save", "save_ajax"); function save_ajax() { $d = $_POST["d"]; wp_send_json($d); }
+=== vulnerable missing-nonce method-handler
+<?php class P { public function __construct() { add_action("admin_post_save", [$this, "save"]); } public function save() { $x = $_POST["x"]; update_option("x", $x); } }
+=== vulnerable missing-nonce dynamic-hook
+<?php $hook = "admin_post_save"; add_action($hook, "save"); function save() { update_option("x", $_POST["x"]); }
+=== safe unescaped-output escaped-get
+<?php echo esc_html($_GET['q']);
+=== safe unescaped-output escaped-attribute
+<?php echo esc_attr($x);
+=== safe unescaped-output int-cast
+<?php echo (int) $_GET['n'];
+=== safe unescaped-output literal
+<?php echo 'text';
+=== safe unescaped-output escaped-variable
+<?php function show() { $v = esc_html($_POST['a']); echo $v; }
+=== safe unescaped-output reassigned-int
+<?php function show() { $v = $_GET['a']; $v = absint($v); echo $v; }
+=== safe unprepared-sql prepared
+<?php $wpdb->query($wpdb->prepare('DELETE FROM t WHERE id = %d', $id));
+=== safe unprepared-sql prefix-braced
+<?php function f() { global $wpdb; $wpdb->query("DELETE FROM {$wpdb->prefix}t WHERE x = 1"); }
+=== safe unprepared-sql posts-property
+<?php function f() { global $wpdb; return $wpdb->get_results("SELECT * FROM $wpdb->posts"); }
+=== safe unprepared-sql prepared-variable
+<?php function f($id) { global $wpdb; $sql = $wpdb->prepare('SELECT * FROM t WHERE id = %d', $id); return $wpdb->get_row($sql); }
+=== safe missing-nonce admin-post-checked
+<?php add_action('admin_post_save', 'save'); function save() { check_admin_referer('save'); update_option('x', $_POST['x']); }
+=== safe missing-nonce ajax-verified
+<?php add_action('wp_ajax_save', 'save'); function save() { if (!wp_verify_nonce($_POST['n'], 'save')) { return; } update_option('x', $_POST['x']); }
+=== safe missing-nonce handler-without-post
+<?php add_action('admin_post_save', 'save'); function save() { echo 'ok'; }
+=== safe missing-nonce not-a-handler
+<?php function other() { $x = $_POST['x']; return $x; }
